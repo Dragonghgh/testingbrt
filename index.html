@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>2D RPG</title>
+<style>
+  body { margin:0; background:#000; overflow:hidden; }
+  canvas { display:block; margin:0 auto; background:#222; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+// ================== CONFIG ==================
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const TILE = 32; // 32px tiles for clarity
+const MAP_W = 20;
+const MAP_H = 15;
+
+canvas.width = MAP_W * TILE;
+canvas.height = MAP_H * TILE;
+
+// ================== GAME STATE ==================
+let state = "menu"; // menu, game, inventory, dead
+let map = [];
+let player = { x: 10, y: 7, hp: 10, maxHp: 10, dmg: 2, level:1, xp:0, nextXP:5 };
+let enemies = [];
+let items = [];
+let inventory = [];
+let keysDown = {};
+
+// ================== INPUT ==================
+document.addEventListener("keydown", e => { keysDown[e.key] = true; if(e.key==="i") toggleInventory(); });
+document.addEventListener("keyup", e => { keysDown[e.key] = false; });
+
+// ================== MAP ==================
+function generateMap() {
+  map = [];
+  for(let y=0;y<MAP_H;y++){
+    let row=[];
+    for(let x=0;x<MAP_W;x++){
+      if(x===0 || y===0 || x===MAP_W-1 || y===MAP_H-1) row.push(1);
+      else row.push(0);
+    }
+    map.push(row);
+  }
+
+  // Add some walls randomly
+  for(let i=0;i<50;i++){
+    let x = Math.floor(Math.random()*(MAP_W-2))+1;
+    let y = Math.floor(Math.random()*(MAP_H-2))+1;
+    map[y][x] = 1;
+  }
+}
+
+// ================== ENEMIES ==================
+function spawnEnemies() {
+  enemies=[];
+  for(let i=0;i<5;i++){
+    let x,y;
+    do{
+      x=Math.floor(Math.random()*(MAP_W-2))+1;
+      y=Math.floor(Math.random()*(MAP_H-2))+1;
+    }while(map[y][x]===1);
+    enemies.push({x,y,hp:3,dmg:1});
+  }
+}
+
+// ================== ITEMS ==================
+function spawnItems() {
+  items=[];
+  for(let i=0;i<5;i++){
+    let x,y;
+    do{
+      x=Math.floor(Math.random()*(MAP_W-2))+1;
+      y=Math.floor(Math.random()*(MAP_H-2))+1;
+    }while(map[y][x]===1);
+    items.push({x,y,type:"apple"});
+  }
+}
+
+// ================== GAME LOOP ==================
+function update() {
+  if(state!=="game") return;
+
+  // PLAYER MOVEMENT
+  let dx=0, dy=0;
+  if(keysDown["w"]) dy=-1;
+  if(keysDown["s"]) dy=1;
+  if(keysDown["a"]) dx=-1;
+  if(keysDown["d"]) dx=1;
+  if(map[player.y+dy]?.[player.x+dx]===0){
+    player.x+=dx;
+    player.y+=dy;
+  }
+
+  // ATTACK
+  if(keysDown[" "]){
+    enemies=enemies.filter(e=>{
+      if(Math.abs(e.x-player.x)+Math.abs(e.y-player.y)<=1){
+        e.hp-=player.dmg;
+        if(e.hp<=0){
+          player.xp++;
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  // PICKUP ITEMS
+  items = items.filter(it=>{
+    if(it.x===player.x && it.y===player.y){
+      inventory.push(it);
+      if(it.type==="apple") player.hp=Math.min(player.maxHp,player.hp+3);
+      return false;
+    }
+    return true;
+  });
+
+  // ENEMY MOVEMENT SIMPLE
+  enemies.forEach(e=>{
+    let dx=Math.sign(player.x-e.x);
+    let dy=Math.sign(player.y-e.y);
+    if(map[e.y][e.x+dx]===0) e.x+=dx;
+    if(map[e.y+dy]?.[e.x]===0) e.y+=dy;
+    // ATTACK
+    if(e.x===player.x && e.y===player.y){
+      player.hp-=e.dmg;
+      if(player.hp<=0) state="dead";
+    }
+  });
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(state==="menu"){
+    ctx.fillStyle="white"; ctx.font="32px Arial"; ctx.textAlign="center";
+    ctx.fillText("2D RPG",canvas.width/2,100);
+    ctx.font="16px Arial"; ctx.fillText("Press ENTER to Start",canvas.width/2,140);
+    return;
+  }
+
+  if(state==="dead"){
+    ctx.fillStyle="red"; ctx.font="32px Arial"; ctx.textAlign="center";
+    ctx.fillText("YOU DIED",canvas.width/2,100);
+    ctx.font="16px Arial"; ctx.fillText("Refresh to Restart",canvas.width/2,140);
+    return;
+  }
+
+  if(state==="inventory"){
+    ctx.fillStyle="white"; ctx.font="16px Arial"; ctx.textAlign="left";
+    ctx.fillText("Inventory:",10,20);
+    inventory.forEach((it,i)=>{
+      ctx.fillStyle = it.type==="apple"?"red":"yellow";
+      ctx.fillRect(10+i*34,30,32,32);
+    });
+    return;
+  }
+
+  // DRAW MAP
+  for(let y=0;y<MAP_H;y++){
+    for(let x=0;x<MAP_W;x++){
+      if(map[y][x]===1) ctx.fillStyle="#555";
+      else ctx.fillStyle="#222";
+      ctx.fillRect(x*TILE,y*TILE,TILE,TILE);
+    }
+  }
+
+  // DRAW ITEMS
+  items.forEach(it=>{
+    ctx.fillStyle = it.type==="apple"?"red":"yellow";
+    ctx.fillRect(it.x*TILE,it.y*TILE,TILE,TILE);
+  });
+
+  // DRAW ENEMIES
+  enemies.forEach(e=>{
+    ctx.fillStyle="purple";
+    ctx.fillRect(e.x*TILE,e.y*TILE,TILE,TILE);
+  });
+
+  // DRAW PLAYER
+  ctx.fillStyle="cyan";
+  ctx.fillRect(player.x*TILE,player.y*TILE,TILE,TILE);
+
+  // HUD
+  ctx.fillStyle="white"; ctx.font="16px Arial";
+  ctx.fillText(`HP: ${player.hp}/${player.maxHp} XP:${player.xp}`,10,16);
+}
+
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ================== START GAME ==================
+document.addEventListener("keydown", e=>{
+  if(state==="menu" && e.key==="Enter"){
+    state="game";
+    generateMap();
+    spawnEnemies();
+    spawnItems();
+  }
+  if(state==="game" && e.key==="i") toggleInventory();
+});
+
+function toggleInventory(){ state = state==="game"?"inventory":"game"; }
+
+loop();
+</script>
+</body>
+</html>
